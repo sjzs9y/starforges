@@ -10,6 +10,7 @@ import com.starforge.registry.ModEntities;
 import com.starforge.registry.ModItems;
 import com.starforge.registry.ModMenus;
 import com.starforge.whisper.WhisperEvents;
+import com.starforge.whisper.WhisperGuard;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -49,6 +50,13 @@ public final class Starforge {
         NeoForge.EVENT_BUS.addListener(WhisperEvents::onLeftClickBlock);
         NeoForge.EVENT_BUS.addListener(WhisperEvents::onLevelTick);
         NeoForge.EVENT_BUS.addListener(WhisperEvents::onLevelLoad);
+
+        // 防缴械 / 防强制丢失
+        NeoForge.EVENT_BUS.addListener(WhisperGuard::onPlayerTick);
+        NeoForge.EVENT_BUS.addListener(WhisperGuard::onItemToss);
+        NeoForge.EVENT_BUS.addListener(WhisperGuard::onLivingDrops);
+        NeoForge.EVENT_BUS.addListener(WhisperGuard::onPlayerDestroyItem);
+        NeoForge.EVENT_BUS.addListener(WhisperGuard::onPlayerLoggedOut);
 
         if (FMLEnvironment.dist == Dist.CLIENT) {
             modEventBus.addListener(ClientSetup::registerKeys);

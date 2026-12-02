@@ -24,7 +24,8 @@ import net.minecraft.world.phys.Vec3;
 /**
  * 右键「加速」的运行时状态。
  *
- * <p>第一次右键挂 1 倍，之后每次翻倍（上限 {@link #MAX_MULTIPLIER}），每次刷新回 30 秒。
+ * <p>第一次右键挂物品上设定的倍率（默认 1 倍），之后每次右键翻倍，上限由物品上的
+ * {@code MaxAccel} 决定，每次刷新回 30 秒。
  * 方块按倍率驱动方块实体 ticker / 随机刻；生物只推进计时器。</p>
  *
  * <p>显示由 {@link WhisperAccelDisplay} 实体负责，渲染交给客户端，
@@ -37,8 +38,11 @@ public final class WhisperAccelerator {
     /** 加速持续 30 秒。 */
     public static final int DURATION_TICKS = 600;
 
-    /** 倍率上限。 */
-    public static final int MAX_MULTIPLIER = 64;
+    /** 物品上没有单独设置时的默认上限。 */
+    public static final int DEFAULT_MAX_MULTIPLIER = 64;
+
+    /** 绝对上限，防止物品 NBT 被改出离谱的值。 */
+    public static final int ABSOLUTE_MAX_MULTIPLIER = 4096;
 
     /** 同时最多显示多少个悬浮文字，防止极端情况实体爆炸。 */
     public static final int MAX_DISPLAYS = 32;
@@ -58,34 +62,49 @@ public final class WhisperAccelerator {
         WhisperAccelDisplay display;
     }
 
-    public static void accelerateBlock(ServerLevel level, BlockPos pos) {
+    public static void accelerateBlock(ServerLevel level, BlockPos pos, int wantedMultiplier, int maxMultiplier) {
         BlockPos key = pos.immutable();
         Map<BlockPos, Target> map = BLOCKS.computeIfAbsent(level.dimension(), k -> new HashMap<>());
         Target target = map.get(key);
         if (target == null) {
             target = new Target();
+            target.multiplier = nextMultiplier(0, wantedMultiplier, maxMultiplier);
             map.put(key, target);
             target.display = spawnDisplay(level, Vec3.atCenterOf(key).add(0.0D, 1.3D, 0.0D), displayCount(level));
         } else {
-            target.multiplier = Math.min(MAX_MULTIPLIER, target.multiplier * 2);
+            target.multiplier = nextMultiplier(target.multiplier, wantedMultiplier, maxMultiplier);
         }
         target.expireTick = level.getGameTime() + DURATION_TICKS;
         updateDisplay(level, target);
     }
 
-    public static void accelerateEntity(ServerLevel level, LivingEntity entity) {
+    public static void accelerateEntity(ServerLevel level, LivingEntity entity, int wantedMultiplier, int maxMultiplier) {
         UUID id = entity.getUUID();
         Map<UUID, Target> map = ENTITIES.computeIfAbsent(level.dimension(), k -> new HashMap<>());
         Target target = map.get(id);
         if (target == null) {
             target = new Target();
+            target.multiplier = nextMultiplier(0, wantedMultiplier, maxMultiplier);
             map.put(id, target);
             target.display = spawnDisplay(level, displayPosFor(entity), displayCount(level));
         } else {
-            target.multiplier = Math.min(MAX_MULTIPLIER, target.multiplier * 2);
+            target.multiplier = nextMultiplier(target.multiplier, wantedMultiplier, maxMultiplier);
         }
         target.expireTick = level.getGameTime() + DURATION_TICKS;
         updateDisplay(level, target);
+    }
+
+    /**
+     * 新倍率 = max(想要的倍率, 当前倍率 × 2)，并夹在上限内。
+     *
+     * <p>这样默认「想要 1 倍」时行为和以前完全一样（每次右键翻倍）；
+     * 但用潜行 + 滚轮把想要的倍率调到 64 之后，一次右键就直接是 64 倍。</p>
+     */
+    private static int nextMultiplier(int current, int wanted, int maxMultiplier) {
+        int ceiling = Math.max(1, Math.min(maxMultiplier, ABSOLUTE_MAX_MULTIPLIER));
+        int wantedClamped = Math.max(1, Math.min(wanted, ceiling));
+        int grown = current <= 0 ? wantedClamped : Math.max(wantedClamped, current * 2);
+        return Math.min(ceiling, grown);
     }
 
     /** 这个位置是否值得加速（有 ticker 的机器，或会随机刻的作物）。 */

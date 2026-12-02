@@ -23,6 +23,39 @@ public final class ModNetwork {
         registrar.playToServer(CycleModePayload.TYPE, CycleModePayload.STREAM_CODEC, ModNetwork::handleCycleMode);
         registrar.playToServer(CycleUncraftPayload.TYPE, CycleUncraftPayload.STREAM_CODEC,
                 ModNetwork::handleCycleUncraft);
+        registrar.playToServer(AdjustPayload.TYPE, AdjustPayload.STREAM_CODEC, ModNetwork::handleAdjust);
+    }
+
+    /** 界面按钮 / 滚轮改数值：统一在这里落到物品 NBT 上。 */
+    public static void applyAdjust(ItemStack stack, int option, int direction) {
+        switch (option) {
+            case AdjustPayload.OPTION_DUPLICATE_COUNT -> WhisperData.stepDuplicateCount(stack, direction);
+            case AdjustPayload.OPTION_MAX_ACCEL -> WhisperData.stepMaxAccel(stack, direction);
+            case AdjustPayload.OPTION_ACCEL -> WhisperData.stepAccelMultiplier(stack, direction);
+            default -> {
+                // 未知参数直接忽略
+            }
+        }
+    }
+
+    private static void handleAdjust(AdjustPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player)) {
+                return;
+            }
+            ItemStack stack = player.getMainHandItem();
+            if (!(stack.getItem() instanceof WhisperItem)) {
+                return;
+            }
+
+            applyAdjust(stack, payload.option(), payload.direction());
+
+            if (payload.option() == AdjustPayload.OPTION_ACCEL) {
+                player.displayClientMessage(Component.translatable("message.starforge.accel",
+                        WhisperData.getAccelMultiplier(stack)), true);
+            }
+            player.inventoryMenu.broadcastChanges();
+        });
     }
 
     /** 拆解台界面：切换匹配到的配方。 */

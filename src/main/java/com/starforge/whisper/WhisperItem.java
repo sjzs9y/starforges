@@ -66,9 +66,6 @@ public class WhisperItem extends Item {
     /** 白名单目标（创造 / 旁观 / 持有本物品的生物）挨的固定伤害，而不是被秒杀。 */
     public static final float FALLBACK_DAMAGE = 10.0F;
 
-    /** 复制模式一次复制多少个。 */
-    public static final int DUPLICATE_COUNT = 64;
-
     public WhisperItem(Properties properties) {
         super(properties);
     }
@@ -80,6 +77,21 @@ public class WhisperItem extends Item {
         tooltip.add(Component.translatable("tooltip.starforge.whisper.mode",
                         Component.translatable(WhisperData.getMode(stack).getTranslationKey()))
                 .withStyle(ChatFormatting.AQUA));
+        tooltip.add(Component.translatable("tooltip.starforge.whisper.accel",
+                        WhisperData.getAccelMultiplier(stack), WhisperData.getMaxAccel(stack))
+                .withStyle(ChatFormatting.DARK_AQUA));
+        tooltip.add(Component.translatable("tooltip.starforge.whisper.locked").withStyle(ChatFormatting.DARK_GRAY));
+    }
+
+    /**
+     * 防缴械：只要不是玩家主动「潜行 + 丢弃」，这个物品永远留在背包里。
+     *
+     * <p>参考 LoliPickaxe 的 {@code onDroppedByPlayer}——那些「强制让玩家掉东西」的模组
+     * 最终都会走 {@code Player#drop}，在这里返回 {@code false} 就能拦下来。</p>
+     */
+    @Override
+    public boolean onDroppedByPlayer(ItemStack stack, Player player) {
+        return player != null && player.isShiftKeyDown();
     }
 
     // ------------------------------------------------------------------ 右键：空气
@@ -126,7 +138,7 @@ public class WhisperItem extends Item {
                 } else {
                     BlockHitResult hit = new BlockHitResult(context.getClickLocation(),
                             context.getClickedFace(), pos, false);
-                    duplicateBlock((ServerLevel) level, pos, player, hit);
+                    duplicateBlock((ServerLevel) level, pos, player, hit, WhisperData.getDuplicateCount(stack));
                 }
             }
             return InteractionResult.sidedSuccess(level.isClientSide());
@@ -134,7 +146,8 @@ public class WhisperItem extends Item {
 
         if (player.isShiftKeyDown()) {
             if (!level.isClientSide()) {
-                WhisperAccelerator.accelerateBlock((ServerLevel) level, pos);
+                WhisperAccelerator.accelerateBlock((ServerLevel) level, pos,
+                        WhisperData.getAccelMultiplier(stack), WhisperData.getMaxAccel(stack));
             }
             return InteractionResult.sidedSuccess(level.isClientSide());
         }
@@ -159,7 +172,7 @@ public class WhisperItem extends Item {
             if (!level.isClientSide()) {
                 BlockHitResult hit = new BlockHitResult(context.getClickLocation(),
                         context.getClickedFace(), pos, false);
-                duplicateBlock((ServerLevel) level, pos, player, hit);
+                duplicateBlock((ServerLevel) level, pos, player, hit, WhisperData.getDuplicateCount(stack));
             }
             return InteractionResult.sidedSuccess(level.isClientSide());
         }
@@ -174,7 +187,8 @@ public class WhisperItem extends Item {
 
         ServerLevel serverLevel = (ServerLevel) level;
         switch (mode) {
-            case ACCELERATE -> WhisperAccelerator.accelerateBlock(serverLevel, pos);
+            case ACCELERATE -> WhisperAccelerator.accelerateBlock(serverLevel, pos,
+                    WhisperData.getAccelMultiplier(stack), WhisperData.getMaxAccel(stack));
             case ATTACK -> tryAttack(serverLevel, player, stack);
             default -> {
                 // DUPLICATE 已在上面处理
@@ -195,7 +209,8 @@ public class WhisperItem extends Item {
             if (level.isClientSide()) {
                 return InteractionResult.SUCCESS;
             }
-            WhisperAccelerator.accelerateEntity((ServerLevel) level, target);
+            WhisperAccelerator.accelerateEntity((ServerLevel) level, target,
+                    WhisperData.getAccelMultiplier(stack), WhisperData.getMaxAccel(stack));
             return InteractionResult.SUCCESS;
         }
 
@@ -205,7 +220,8 @@ public class WhisperItem extends Item {
         if (level.isClientSide()) {
             return InteractionResult.SUCCESS;
         }
-        WhisperAccelerator.accelerateEntity((ServerLevel) level, target);
+        WhisperAccelerator.accelerateEntity((ServerLevel) level, target,
+                WhisperData.getAccelMultiplier(stack), WhisperData.getMaxAccel(stack));
         return InteractionResult.SUCCESS;
     }
 
@@ -272,13 +288,14 @@ public class WhisperItem extends Item {
     }
 
     /**
-     * 复制被右键的方块本身：一次 64 个，按最大堆叠拆开丢出来。
+     * 复制被右键的方块本身：一次复制物品上「复制数量」设定的个数（默认 64），按最大堆叠拆开丢出来。
      *
      * <p>物品通过 {@code getCloneItemStack} 获取，兼容模组方块的精准选取物品；
      * 方块实体（箱子、机器等）再用 {@code saveToItem} 把完整 NBT 写进物品，
      * 放回去时里面的物品/能量/配置都会保留。</p>
      */
-    private static void duplicateBlock(ServerLevel level, BlockPos pos, Player player, BlockHitResult hitResult) {
+    private static void duplicateBlock(ServerLevel level, BlockPos pos, Player player, BlockHitResult hitResult,
+                                       int total) {
         BlockState state = level.getBlockState(pos);
         ItemStack copy;
         try {
@@ -304,7 +321,7 @@ public class WhisperItem extends Item {
             }
         }
 
-        int remaining = DUPLICATE_COUNT;
+        int remaining = Math.max(1, total);
         while (remaining > 0) {
             int count = Math.min(remaining, Math.max(1, copy.getMaxStackSize()));
             Block.popResource(level, pos, copy.copyWithCount(count));

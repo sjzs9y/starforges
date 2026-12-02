@@ -22,7 +22,7 @@ import net.minecraft.world.phys.BlockHitResult;
  */
 public class FlowingImageBlock extends Block {
 
-    /** 一次右键复制多少个。 */
+    /** 一次右键复制多少个（物品上没单独设置时的默认值）。 */
     public static final int DUPLICATE_COUNT = 64;
 
     public FlowingImageBlock(Properties properties) {
@@ -44,7 +44,7 @@ public class FlowingImageBlock extends Block {
         return InteractionResult.sidedSuccess(level.isClientSide());
     }
 
-    /** 复制主手物品 64 个；轻语在潜行右键时也会直接调用这里。 */
+    /** 复制主手物品若干个（数量跟随轻语上的「复制数量」设置）；轻语的复制模式也会直接调用这里。 */
     public static void duplicateHeldItem(Level level, BlockPos pos, Player player) {
         if (level.isClientSide()) {
             return;
@@ -55,7 +55,10 @@ public class FlowingImageBlock extends Block {
             return;
         }
 
-        int remaining = DUPLICATE_COUNT;
+        int total = held.getItem() instanceof com.starforge.whisper.WhisperItem
+                ? com.starforge.whisper.WhisperData.getDuplicateCount(held)
+                : DUPLICATE_COUNT;
+        int remaining = total;
         while (remaining > 0) {
             int count = Math.min(remaining, Math.max(1, held.getMaxStackSize()));
             Block.popResource(level, pos, held.copyWithCount(count));

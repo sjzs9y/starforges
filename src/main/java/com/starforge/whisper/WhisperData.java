@@ -139,6 +139,93 @@ public final class WhisperData {
         return holdsWhisper(target);
     }
 
+    // ------------------------------------------------------------------ 可调参数（存在物品里，不进配置文件）
+
+    /** 复制模式一次掉多少个的默认值。 */
+    public static final int DEFAULT_DUPLICATE_COUNT = 64;
+    /** 加速倍率上限的默认值。 */
+    public static final int DEFAULT_MAX_ACCEL = 64;
+    /** 复制数量的可调范围。 */
+    public static final int MIN_DUPLICATE_COUNT = 1;
+    public static final int MAX_DUPLICATE_COUNT = 512;
+    /** 加速倍率的可调范围；上限本身也落在这个区间里。 */
+    public static final int MIN_ACCEL = 1;
+    public static final int MAX_ACCEL = 4096;
+
+    private static final String DUPLICATE_COUNT_KEY = "DuplicateCount";
+    private static final String MAX_ACCEL_KEY = "MaxAccel";
+    private static final String ACCEL_KEY = "AccelMultiplier";
+
+    public static int getDuplicateCount(ItemStack stack) {
+        return readInt(stack, DUPLICATE_COUNT_KEY, DEFAULT_DUPLICATE_COUNT, MIN_DUPLICATE_COUNT, MAX_DUPLICATE_COUNT);
+    }
+
+    public static void setDuplicateCount(ItemStack stack, int value) {
+        writeInt(stack, DUPLICATE_COUNT_KEY, clamp(value, MIN_DUPLICATE_COUNT, MAX_DUPLICATE_COUNT));
+    }
+
+    public static int getMaxAccel(ItemStack stack) {
+        return readInt(stack, MAX_ACCEL_KEY, DEFAULT_MAX_ACCEL, MIN_ACCEL, MAX_ACCEL);
+    }
+
+    public static void setMaxAccel(ItemStack stack, int value) {
+        writeInt(stack, MAX_ACCEL_KEY, clamp(value, MIN_ACCEL, MAX_ACCEL));
+    }
+
+    /** 下一次右键加速要用的倍率（潜行 + 滚轮调整）。 */
+    public static int getAccelMultiplier(ItemStack stack) {
+        int value = readInt(stack, ACCEL_KEY, MIN_ACCEL, MIN_ACCEL, MAX_ACCEL);
+        return Math.min(value, getMaxAccel(stack));
+    }
+
+    public static void setAccelMultiplier(ItemStack stack, int value) {
+        writeInt(stack, ACCEL_KEY, clamp(value, MIN_ACCEL, getMaxAccel(stack)));
+    }
+
+    /** 界面按钮 / 滚轮：往上翻一倍，或往下减半。 */
+    public static void stepDuplicateCount(ItemStack stack, int direction) {
+        int current = getDuplicateCount(stack);
+        setDuplicateCount(stack, direction > 0 ? current * 2 : Math.max(MIN_DUPLICATE_COUNT, current / 2));
+    }
+
+    public static void stepMaxAccel(ItemStack stack, int direction) {
+        int current = getMaxAccel(stack);
+        setMaxAccel(stack, direction > 0 ? current * 2 : Math.max(MIN_ACCEL, current / 2));
+        if (getAccelMultiplier(stack) > getMaxAccel(stack)) {
+            writeInt(stack, ACCEL_KEY, getMaxAccel(stack));
+        }
+    }
+
+    public static void stepAccelMultiplier(ItemStack stack, int direction) {
+        int current = getAccelMultiplier(stack);
+        setAccelMultiplier(stack, direction > 0 ? current * 2 : Math.max(MIN_ACCEL, current / 2));
+    }
+
+    private static int readInt(ItemStack stack, String key, int fallback, int min, int max) {
+        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        if (data == null) {
+            return fallback;
+        }
+        CompoundTag root = data.copyTag().getCompound(ROOT);
+        if (!root.contains(key)) {
+            return fallback;
+        }
+        return clamp(root.getInt(key), min, max);
+    }
+
+    private static void writeInt(ItemStack stack, String key, int value) {
+        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        CompoundTag tag = data == null ? new CompoundTag() : data.copyTag();
+        CompoundTag root = tag.getCompound(ROOT);
+        root.putInt(key, value);
+        tag.put(ROOT, root);
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
     private WhisperData() {
     }
 }
