@@ -86,17 +86,6 @@ public class WhisperItem extends Item {
         tooltip.add(Component.translatable("tooltip.starforge.whisper.locked").withStyle(ChatFormatting.DARK_GRAY));
     }
 
-    /**
-     * 防缴械：只要不是玩家主动「潜行 + 丢弃」，这个物品永远留在背包里。
-     *
-     * <p>参考 LoliPickaxe 的 {@code onDroppedByPlayer}——那些「强制让玩家掉东西」的模组
-     * 最终都会走 {@code Player#drop}，在这里返回 {@code false} 就能拦下来。</p>
-     */
-    @Override
-    public boolean onDroppedByPlayer(ItemStack stack, Player player) {
-        return player != null && player.isShiftKeyDown();
-    }
-
     // ------------------------------------------------------------------ 右键：空气
 
     @Override

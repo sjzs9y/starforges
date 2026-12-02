@@ -255,6 +255,15 @@ public final class WhisperData {
         return findLevel(getEffects(stack), id) > 0;
     }
 
+    /** 当前列表里的等级；没有这一条时返回 0。 */
+    public static int getEffectLevel(ItemStack stack, String id) {
+        return findLevel(getEffects(stack), id);
+    }
+
+    public static int getEnchantLevel(ItemStack stack, String id) {
+        return findLevel(getEnchants(stack), id);
+    }
+
     public static void setEffect(ItemStack stack, String id, int level) {
         writeEntries(stack, EFFECTS_KEY, withEntry(getEffects(stack), id, level));
     }

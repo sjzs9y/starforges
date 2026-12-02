@@ -24,9 +24,10 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
  *
  * <p>防缴械分三层，对应三种不同的抢东西方式：</p>
  * <ol>
- *   <li><b>丢出去</b>：{@link WhisperItem#onDroppedByPlayer} 直接拒绝（潜行丢弃除外）；</li>
- *   <li><b>生成掉落物</b>：{@link ItemTossEvent} 兜底拦下并塞回背包；</li>
- *   <li><b>直接从背包里抹掉</b>（清背包、换槽位、销毁物品）：每 tick 记录一份快照，
+ *   <li><b>丢出去</b>：{@link ItemTossEvent} 里把物品放回原槽位并强制同步给客户端
+ *       （不能靠 {@code onDroppedByPlayer} 返回 false，那样客户端会留着一个空槽位）；</li>
+ *   <li><b>死亡掉落</b>：从 {@link LivingDropsEvent} 里摘掉，重生后由快照补回；</li>
+ *   <li><b>直接从背包里抹掉</b>（清背包、换槽位、销毁物品、被别的模组换成占位物）：每 tick 记录一份快照，
  *       发现物品没了就放回去。这一层没有任何事件可拦，只能靠补。</li>
  * </ol>
  *
@@ -88,10 +89,17 @@ public final class WhisperGuard {
         }
     }
 
-    /** 别的模组把物品做成掉落物时，直接拦下并塞回背包。 */
+    /**
+     * 物品已经被 {@code drop} 从背包里拿出来了，这里把它放回原来的槽位并强制同步给客户端。
+     *
+     * <p>不能靠 {@code onDroppedByPlayer} 返回 false 来拦：服务端确实不会移除物品，
+     * 但客户端是先在本地删掉再发请求的，服务端拒绝后不会补发槽位，玩家就会看到物品「消失」，
+     * 点一下格子才回来。所以这里让掉落正常发生，再在事件里撤销并重发槽位。</p>
+     */
     public static void onItemToss(ItemTossEvent event) {
         ItemEntity entity = event.getEntity();
-        if (!(entity.getItem().getItem() instanceof WhisperItem)) {
+        ItemStack tossed = entity.getItem();
+        if (!(tossed.getItem() instanceof WhisperItem)) {
             return;
         }
         Player player = event.getPlayer();
@@ -109,7 +117,17 @@ public final class WhisperGuard {
 
         event.setCanceled(true);
         entity.discard();
-        player.getInventory().add(entity.getItem().copy());
+
+        ItemStack copy = tossed.copy();
+        Inventory inventory = player.getInventory();
+        int slot = inventory.selected;
+        if (inventory.getItem(slot).isEmpty()) {
+            inventory.setItem(slot, copy);
+        } else if (!inventory.add(copy)) {
+            // 背包满了才真的丢出去，至少不会凭空消失
+            player.drop(copy, false, false);
+        }
+
         if (player instanceof ServerPlayer serverPlayer) {
             serverPlayer.inventoryMenu.broadcastChanges();
         }

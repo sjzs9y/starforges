@@ -58,11 +58,12 @@ public class WhisperEnchantScreen extends PagedWhisperScreen {
         WhisperData.Entry entry = list.get(index);
         int buttonX = x + width - 68;
 
-        this.addRenderableWidget(Button.builder(Component.literal("-"), b -> step(entry, -1))
+        // 只捕获 id，等级点击时现读，否则第二次点击会拿旧等级做加法
+        this.addRenderableWidget(Button.builder(Component.literal("-"), b -> step(entry.id(), -1))
                 .bounds(buttonX, y, 20, ROW_HEIGHT).build());
-        this.addRenderableWidget(Button.builder(Component.literal("+"), b -> step(entry, 1))
+        this.addRenderableWidget(Button.builder(Component.literal("+"), b -> step(entry.id(), 1))
                 .bounds(buttonX + 22, y, 20, ROW_HEIGHT).build());
-        this.addRenderableWidget(Button.builder(Component.literal("x"), b -> remove(entry))
+        this.addRenderableWidget(Button.builder(Component.literal("x"), b -> remove(entry.id()))
                 .bounds(buttonX + 44, y, 20, ROW_HEIGHT).build());
     }
 
@@ -86,13 +87,17 @@ public class WhisperEnchantScreen extends PagedWhisperScreen {
         }
     }
 
-    private void step(WhisperData.Entry entry, int direction) {
-        int level = Math.max(1, Math.min(WhisperData.MAX_ENTRY_LEVEL, entry.level() + direction));
-        send(WhisperListPayload.ACTION_SET, entry.id(), level);
+    private void step(String id, int direction) {
+        int current = WhisperData.getEnchantLevel(WhisperEffectScreen.heldWhisper(), id);
+        if (current <= 0) {
+            return;
+        }
+        int level = Math.max(1, Math.min(WhisperData.MAX_ENTRY_LEVEL, current + direction));
+        send(WhisperListPayload.ACTION_SET, id, level);
     }
 
-    private void remove(WhisperData.Entry entry) {
-        send(WhisperListPayload.ACTION_REMOVE, entry.id(), 0);
+    private void remove(String id) {
+        send(WhisperListPayload.ACTION_REMOVE, id, 0);
         this.init();
     }
 
