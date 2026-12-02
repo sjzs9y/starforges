@@ -106,17 +106,17 @@ public final class WhisperEvents {
             if (effect == null) {
                 continue;
             }
+            Holder<MobEffect> holder = BuiltInRegistries.MOB_EFFECT.wrapAsHolder(effect);
             stillThere.add(entry.id());
 
             int amplifier = Math.max(0, entry.level() - 1);
             Integer last = applied.get(entry.id());
             if (last == null || last != amplifier) {
                 // addEffect 不会把已有的高等级压下来，所以等级变化时先移除
-                Holder<MobEffect> holder = BuiltInRegistries.MOB_EFFECT.wrapAsHolder(effect);
                 player.removeEffect(holder);
                 applied.put(entry.id(), amplifier);
             }
-            player.addEffect(new MobEffectInstance(effect, EFFECT_DURATION, amplifier, false, false));
+            player.addEffect(new MobEffectInstance(holder, EFFECT_DURATION, amplifier, false, false));
         }
 
         applied.keySet().retainAll(stillThere);
@@ -149,16 +149,16 @@ public final class WhisperEvents {
 
     private static boolean isAllowedEffect(ItemStack stack, Holder<MobEffect> effect) {
         MobEffect value = effect.value();
-        if (value == MobEffects.NIGHT_VISION && isOn(stack, WhisperAbility.NIGHT_VISION)) {
+        if (value == MobEffects.NIGHT_VISION.value() && isOn(stack, WhisperAbility.NIGHT_VISION)) {
             return true;
         }
-        if (value == MobEffects.SATURATION && isOn(stack, WhisperAbility.SATURATION)) {
+        if (value == MobEffects.SATURATION.value() && isOn(stack, WhisperAbility.SATURATION)) {
             return true;
         }
-        if (value == MobEffects.WATER_BREATHING && isOn(stack, WhisperAbility.WATER_BREATHING)) {
+        if (value == MobEffects.WATER_BREATHING.value() && isOn(stack, WhisperAbility.WATER_BREATHING)) {
             return true;
         }
-        if (value == MobEffects.INVISIBILITY && isOn(stack, WhisperAbility.TRUE_INVISIBILITY)) {
+        if (value == MobEffects.INVISIBILITY.value() && isOn(stack, WhisperAbility.TRUE_INVISIBILITY)) {
             return true;
         }
         ResourceLocation id = effect.unwrapKey().map(ResourceKey::location).orElse(null);
