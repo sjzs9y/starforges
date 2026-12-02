@@ -50,6 +50,7 @@ public final class Starforge {
         NeoForge.EVENT_BUS.addListener(WhisperEvents::onLeftClickBlock);
         NeoForge.EVENT_BUS.addListener(WhisperEvents::onLevelTick);
         NeoForge.EVENT_BUS.addListener(WhisperEvents::onLevelLoad);
+        NeoForge.EVENT_BUS.addListener(WhisperEvents::onMobEffectApplicable);
 
         // 防缴械 / 防强制丢失
         NeoForge.EVENT_BUS.addListener(WhisperGuard::onPlayerTick);

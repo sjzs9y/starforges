@@ -21,7 +21,10 @@ public enum WhisperAbility {
 
     // 挖掘模式：拿在主手时生效，两者互斥
     PRECISE("precise", "whisper.starforge.precise", false),
-    LUCKY("lucky", "whisper.starforge.lucky", false);
+    LUCKY("lucky", "whisper.starforge.lucky", false),
+
+    // 只接受自定义列表里的效果（打开后其它模组的 buff / debuff 一概不生效）
+    EFFECT_FILTER("effect_filter", "whisper.starforge.effect_filter", true);
 
     private static final WhisperAbility[] VALUES = values();
 

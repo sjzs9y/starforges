@@ -1,9 +1,19 @@
 package com.starforge.whisper;
 
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
@@ -14,6 +24,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
+import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
@@ -42,7 +53,11 @@ public final class WhisperEvents {
     /** 开启飞行时的倍率。 */
     private static final float FLYING_SPEED_MULTIPLIER = 4.0F;
 
-    public static void onPlayerTick(PlayerTickEvent.Post event) {        if (!(event.getEntity() instanceof ServerPlayer player)) {
+    /** 每个玩家当前由「自定义 Buff」列表实际挂上的等级（amplifier），用来判断需不需要先移除再重挂。 */
+    private static final Map<UUID, Map<String, Integer>> APPLIED_EFFECTS = new HashMap<>();
+
+    public static void onPlayerTick(PlayerTickEvent.Post event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
 
@@ -67,6 +82,87 @@ public final class WhisperEvents {
             // 视觉隐身；「怪不主动锁定你」由 onLivingChangeTarget 处理
             player.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, EFFECT_DURATION, 0, false, false));
         }
+
+        applyCustomEffects(player, stack);
+    }
+
+    /** 把界面里配置的自定义 Buff 一直挂着；等级变了就重新挂一次。 */
+    private static void applyCustomEffects(ServerPlayer player, ItemStack stack) {
+        var entries = WhisperData.getEffects(stack);
+        if (entries.isEmpty()) {
+            APPLIED_EFFECTS.remove(player.getUUID());
+            return;
+        }
+
+        Map<String, Integer> applied = APPLIED_EFFECTS.computeIfAbsent(player.getUUID(), k -> new HashMap<>());
+        Set<String> stillThere = new HashSet<>();
+
+        for (WhisperData.Entry entry : entries) {
+            ResourceLocation id = ResourceLocation.tryParse(entry.id());
+            if (id == null) {
+                continue;
+            }
+            MobEffect effect = BuiltInRegistries.MOB_EFFECT.get(id);
+            if (effect == null) {
+                continue;
+            }
+            stillThere.add(entry.id());
+
+            int amplifier = Math.max(0, entry.level() - 1);
+            Integer last = applied.get(entry.id());
+            if (last == null || last != amplifier) {
+                // addEffect 不会把已有的高等级压下来，所以等级变化时先移除
+                Holder<MobEffect> holder = BuiltInRegistries.MOB_EFFECT.wrapAsHolder(effect);
+                player.removeEffect(holder);
+                applied.put(entry.id(), amplifier);
+            }
+            player.addEffect(new MobEffectInstance(effect, EFFECT_DURATION, amplifier, false, false));
+        }
+
+        applied.keySet().retainAll(stillThere);
+        if (applied.isEmpty()) {
+            APPLIED_EFFECTS.remove(player.getUUID());
+        }
+    }
+
+    /**
+     * 「效果白名单」：只让自定义列表里的效果（以及本物品自己开关索要的效果）生效，
+     * 其它模组塞过来的 buff / debuff 一律拒绝。
+     */
+    public static void onMobEffectApplicable(MobEffectEvent.Applicable event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+        MobEffectInstance instance = event.getEffectInstance();
+        if (instance == null) {
+            return;
+        }
+        ItemStack stack = WhisperData.findWhisper(player);
+        if (stack.isEmpty() || !WhisperData.isEnabled(stack, WhisperAbility.EFFECT_FILTER)) {
+            return;
+        }
+        if (isAllowedEffect(stack, instance.getEffect())) {
+            return;
+        }
+        event.setResult(MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
+    }
+
+    private static boolean isAllowedEffect(ItemStack stack, Holder<MobEffect> effect) {
+        MobEffect value = effect.value();
+        if (value == MobEffects.NIGHT_VISION && isOn(stack, WhisperAbility.NIGHT_VISION)) {
+            return true;
+        }
+        if (value == MobEffects.SATURATION && isOn(stack, WhisperAbility.SATURATION)) {
+            return true;
+        }
+        if (value == MobEffects.WATER_BREATHING && isOn(stack, WhisperAbility.WATER_BREATHING)) {
+            return true;
+        }
+        if (value == MobEffects.INVISIBILITY && isOn(stack, WhisperAbility.TRUE_INVISIBILITY)) {
+            return true;
+        }
+        ResourceLocation id = effect.unwrapKey().map(ResourceKey::location).orElse(null);
+        return id != null && WhisperData.hasEffect(stack, id.toString());
     }
 
     /** 世界 tick：驱动「加速」模式记录下来的方块与生物。 */

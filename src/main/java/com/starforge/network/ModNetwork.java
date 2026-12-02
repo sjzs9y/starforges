@@ -24,6 +24,46 @@ public final class ModNetwork {
         registrar.playToServer(CycleUncraftPayload.TYPE, CycleUncraftPayload.STREAM_CODEC,
                 ModNetwork::handleCycleUncraft);
         registrar.playToServer(AdjustPayload.TYPE, AdjustPayload.STREAM_CODEC, ModNetwork::handleAdjust);
+        registrar.playToServer(WhisperListPayload.TYPE, WhisperListPayload.STREAM_CODEC,
+                ModNetwork::handleWhisperList);
+    }
+
+    /** 自定义 Buff / 附魔列表的增删改：界面和网络都走这里，保证逻辑只有一份。 */
+    public static void applyListChange(ItemStack stack, int kind, int action, String id, int level) {
+        if (id == null || id.isEmpty()) {
+            return;
+        }
+        if (kind == WhisperListPayload.KIND_ENCHANT) {
+            if (action == WhisperListPayload.ACTION_REMOVE) {
+                WhisperData.removeEnchant(stack, id);
+            } else {
+                WhisperData.setEnchant(stack, id, level);
+            }
+            return;
+        }
+        if (action == WhisperListPayload.ACTION_REMOVE) {
+            WhisperData.removeEffect(stack, id);
+        } else {
+            WhisperData.setEffect(stack, id, level);
+        }
+    }
+
+    private static void handleWhisperList(WhisperListPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player)) {
+                return;
+            }
+            ItemStack stack = player.getMainHandItem();
+            if (!(stack.getItem() instanceof WhisperItem)) {
+                return;
+            }
+            applyListChange(stack, payload.kind(), payload.action(), payload.id(), payload.level());
+            // 附魔列表要立刻反映到物品上，不用等下一次 tick
+            if (payload.kind() == WhisperListPayload.KIND_ENCHANT) {
+                WhisperItem.refreshEnchantments(stack, player.level());
+            }
+            player.inventoryMenu.broadcastChanges();
+        });
     }
 
     /** 界面按钮 / 滚轮改数值：统一在这里落到物品 NBT 上。 */

@@ -67,7 +67,8 @@ public class WhisperScreen extends Screen {
 
         int gridHeight = (rows - 1) * ROW_STEP + BUTTON_HEIGHT;
         int settingsHeight = (SETTING_OPTIONS.length - 1) * ROW_STEP + BUTTON_HEIGHT;
-        int totalHeight = gridHeight + 12 + settingsHeight;
+        int editorHeight = ROW_STEP;
+        int totalHeight = gridHeight + 12 + settingsHeight + 6 + editorHeight;
 
         int left = (this.width - this.panelWidth) / 2;
         int top = Math.max(30, (this.height - totalHeight) / 2);
@@ -99,6 +100,30 @@ public class WhisperScreen extends Screen {
             this.addRenderableWidget(Button.builder(Component.literal("+"), b -> adjust(option, 1))
                     .bounds(left + this.panelWidth - SETTING_BUTTON_WIDTH, y, SETTING_BUTTON_WIDTH, BUTTON_HEIGHT)
                     .build());
+        }
+
+        // 底部两个入口：自定义 Buff / 自定义附魔
+        int editorY = this.settingsTop + (SETTING_OPTIONS.length - 1) * ROW_STEP + BUTTON_HEIGHT + 6;
+        int halfWidth = (this.panelWidth - COLUMN_GAP) / 2;
+        this.addRenderableWidget(Button.builder(Component.translatable("screen.starforge.effects"),
+                        b -> this.openEffects())
+                .bounds(left, editorY, halfWidth, BUTTON_HEIGHT)
+                .build());
+        this.addRenderableWidget(Button.builder(Component.translatable("screen.starforge.enchants"),
+                        b -> this.openEnchants())
+                .bounds(left + halfWidth + COLUMN_GAP, editorY, halfWidth, BUTTON_HEIGHT)
+                .build());
+    }
+
+    private void openEffects() {
+        if (this.minecraft != null) {
+            this.minecraft.setScreen(new WhisperEffectScreen(this));
+        }
+    }
+
+    private void openEnchants() {
+        if (this.minecraft != null) {
+            this.minecraft.setScreen(new WhisperEnchantScreen(this));
         }
     }
 

@@ -5,6 +5,8 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -159,18 +161,36 @@ public final class WhisperGuard {
         ItemStack stack = saved.stack.copy();
 
         if (saved.slot == OFFHAND_SLOT) {
-            if (player.getItemInHand(InteractionHand.OFF_HAND).isEmpty()) {
+            ItemStack offhand = player.getItemInHand(InteractionHand.OFF_HAND);
+            if (offhand.isEmpty() || isSealedPlaceholder(offhand)) {
                 player.setItemInHand(InteractionHand.OFF_HAND, stack);
                 return true;
             }
             return inventory.add(stack);
         }
 
-        if (saved.slot >= 0 && saved.slot < MAIN_SLOTS && inventory.getItem(saved.slot).isEmpty()) {
-            inventory.setItem(saved.slot, stack);
-            return true;
+        if (saved.slot >= 0 && saved.slot < MAIN_SLOTS) {
+            ItemStack occupant = inventory.getItem(saved.slot);
+            if (occupant.isEmpty() || isSealedPlaceholder(occupant)) {
+                inventory.setItem(saved.slot, stack);
+                return true;
+            }
         }
         return inventory.add(stack);
+    }
+
+    /**
+     * 强占槽位的「封印物品」（L2Hostility 的 Ragnarok 会把槽位换成 {@code l2hostility:seal}）。
+     *
+     * <p>这类占位物里包着的就是被抢走的那件东西，直接覆盖掉它不会真的损失物品，
+     * 因为我们的快照里本来就有完整的一份。</p>
+     */
+    private static boolean isSealedPlaceholder(ItemStack stack) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        return id != null && "l2hostility".equals(id.getNamespace()) && "seal".equals(id.getPath());
     }
 
     private record Located(ItemStack stack, int slot) {

@@ -3,7 +3,9 @@ package com.starforge.whisper;
 import com.starforge.block.FlowingImageBlock;
 import com.starforge.registry.ModBlocks;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -12,6 +14,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -359,36 +362,54 @@ public class WhisperItem extends Item {
         if (level.isClientSide()) {
             return;
         }
-        syncEnchantments(stack, level);
+        refreshEnchantments(stack, level);
     }
 
     /**
-     * 精准模式 = 精准采集 I；幸运模式 = 时运 20 + 抢夺 20；两个都关 = 无附魔。
+     * 附魔 = 自定义附魔列表 + 模式附魔（精准 = 精准采集 I，幸运 = 时运 20 + 抢夺 20）。
+     *
+     * <p>每次都按「想要的全集」重建，这样在界面里删掉的附魔下一 tick 就真的没了。</p>
      */
-    private static void syncEnchantments(ItemStack stack, Level level) {
-        boolean precise = WhisperData.isEnabled(stack, WhisperAbility.PRECISE);
-        boolean lucky = WhisperData.isEnabled(stack, WhisperAbility.LUCKY);
-
+    public static void refreshEnchantments(ItemStack stack, Level level) {
         HolderLookup.Provider lookup = level.registryAccess();
-        setEnchantment(stack, lookup, Enchantments.SILK_TOUCH, precise ? 1 : 0);
-        setEnchantment(stack, lookup, Enchantments.FORTUNE, lucky ? FORTUNE_LEVEL : 0);
-        setEnchantment(stack, lookup, Enchantments.LOOTING, lucky ? LOOTING_LEVEL : 0);
+        HolderLookup.RegistryLookup<Enchantment> registry = lookup.lookupOrThrow(Registries.ENCHANTMENT);
+
+        Map<Holder<Enchantment>, Integer> wanted = new LinkedHashMap<>();
+        for (WhisperData.Entry entry : WhisperData.getEnchants(stack)) {
+            ResourceLocation id = ResourceLocation.tryParse(entry.id());
+            if (id == null) {
+                continue;
+            }
+            registry.get(ResourceKey.create(Registries.ENCHANTMENT, id))
+                    .ifPresent(holder -> wanted.put(holder, entry.level()));
+        }
+        if (WhisperData.isEnabled(stack, WhisperAbility.PRECISE)) {
+            wanted.put(registry.getOrThrow(Enchantments.SILK_TOUCH), 1);
+        }
+        if (WhisperData.isEnabled(stack, WhisperAbility.LUCKY)) {
+            wanted.put(registry.getOrThrow(Enchantments.FORTUNE), FORTUNE_LEVEL);
+            wanted.put(registry.getOrThrow(Enchantments.LOOTING), LOOTING_LEVEL);
+        }
+
+        ItemEnchantments current = stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY);
+        boolean same = current.size() == wanted.size();
+        if (same) {
+            for (Map.Entry<Holder<Enchantment>, Integer> entry : wanted.entrySet()) {
+                if (current.getLevel(entry.getKey()) != entry.getValue()) {
+                    same = false;
+                    break;
+                }
+            }
+        }
+        if (!same) {
+            ItemEnchantments.Mutable mutable = new ItemEnchantments.Mutable(ItemEnchantments.EMPTY);
+            wanted.forEach(mutable::set);
+            stack.set(DataComponents.ENCHANTMENTS, mutable.toImmutable());
+        }
 
         // 关掉附魔光效，保持「普普通通」的外观
         if (!Boolean.FALSE.equals(stack.get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE))) {
             stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, Boolean.FALSE);
         }
-    }
-
-    private static void setEnchantment(ItemStack stack, HolderLookup.Provider lookup,
-                                       ResourceKey<Enchantment> key, int level) {
-        Holder.Reference<Enchantment> holder = lookup.lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(key);
-        ItemEnchantments current = stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY);
-        if (current.getLevel(holder) == level) {
-            return;
-        }
-        ItemEnchantments.Mutable mutable = new ItemEnchantments.Mutable(current);
-        mutable.set(holder, level);
-        stack.set(DataComponents.ENCHANTMENTS, mutable.toImmutable());
     }
 }

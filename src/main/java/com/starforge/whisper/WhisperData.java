@@ -1,7 +1,11 @@
 package com.starforge.whisper;
 
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -224,6 +228,118 @@ public final class WhisperData {
 
     private static int clamp(int value, int min, int max) {
         return Math.max(min, Math.min(max, value));
+    }
+
+    // ------------------------------------------------------------------ 自定义 Buff / 附魔
+
+    /** 一条自定义条目：注册名 + 等级（从 1 开始）。 */
+    public record Entry(String id, int level) {
+    }
+
+    private static final String EFFECTS_KEY = "Effects";
+    private static final String ENCHANTS_KEY = "Enchants";
+    private static final String ENTRY_ID = "Id";
+    private static final String ENTRY_LEVEL = "Level";
+    /** 等级上限；255 已经远超原版，够玩。 */
+    public static final int MAX_ENTRY_LEVEL = 255;
+
+    public static List<Entry> getEffects(ItemStack stack) {
+        return readEntries(stack, EFFECTS_KEY);
+    }
+
+    public static List<Entry> getEnchants(ItemStack stack) {
+        return readEntries(stack, ENCHANTS_KEY);
+    }
+
+    public static boolean hasEffect(ItemStack stack, String id) {
+        return findLevel(getEffects(stack), id) > 0;
+    }
+
+    public static void setEffect(ItemStack stack, String id, int level) {
+        writeEntries(stack, EFFECTS_KEY, withEntry(getEffects(stack), id, level));
+    }
+
+    public static void removeEffect(ItemStack stack, String id) {
+        writeEntries(stack, EFFECTS_KEY, withoutEntry(getEffects(stack), id));
+    }
+
+    public static void setEnchant(ItemStack stack, String id, int level) {
+        writeEntries(stack, ENCHANTS_KEY, withEntry(getEnchants(stack), id, level));
+    }
+
+    public static void removeEnchant(ItemStack stack, String id) {
+        writeEntries(stack, ENCHANTS_KEY, withoutEntry(getEnchants(stack), id));
+    }
+
+    private static int findLevel(List<Entry> entries, String id) {
+        for (Entry entry : entries) {
+            if (entry.id().equals(id)) {
+                return entry.level();
+            }
+        }
+        return 0;
+    }
+
+    private static List<Entry> withEntry(List<Entry> entries, String id, int level) {
+        int clamped = clamp(level, 1, MAX_ENTRY_LEVEL);
+        List<Entry> result = new ArrayList<>();
+        boolean replaced = false;
+        for (Entry entry : entries) {
+            if (entry.id().equals(id)) {
+                result.add(new Entry(id, clamped));
+                replaced = true;
+            } else {
+                result.add(entry);
+            }
+        }
+        if (!replaced) {
+            result.add(new Entry(id, clamped));
+        }
+        return result;
+    }
+
+    private static List<Entry> withoutEntry(List<Entry> entries, String id) {
+        List<Entry> result = new ArrayList<>();
+        for (Entry entry : entries) {
+            if (!entry.id().equals(id)) {
+                result.add(entry);
+            }
+        }
+        return result;
+    }
+
+    private static List<Entry> readEntries(ItemStack stack, String key) {
+        List<Entry> result = new ArrayList<>();
+        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        if (data == null) {
+            return result;
+        }
+        ListTag list = data.copyTag().getCompound(ROOT).getList(key, Tag.TAG_COMPOUND);
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag tag = list.getCompound(i);
+            String id = tag.getString(ENTRY_ID);
+            if (id.isEmpty()) {
+                continue;
+            }
+            result.add(new Entry(id, clamp(tag.getInt(ENTRY_LEVEL), 1, MAX_ENTRY_LEVEL)));
+        }
+        return result;
+    }
+
+    private static void writeEntries(ItemStack stack, String key, List<Entry> entries) {
+        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        CompoundTag tag = data == null ? new CompoundTag() : data.copyTag();
+        CompoundTag root = tag.getCompound(ROOT);
+        ListTag list = new ListTag();
+        for (Entry entry : entries) {
+            CompoundTag one = new CompoundTag();
+            one.putString(ENTRY_ID, entry.id());
+            one.putInt(ENTRY_LEVEL, entry.level());
+            list.add(one);
+        }
+        root.put(key, list);
+        tag.put(ROOT, root);
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
     }
 
     private WhisperData() {
